@@ -190,7 +190,6 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void initSignalRGroup(String from, String msg, String groupName) {
-
         hubConnection = HubConnectionBuilder
                 .create("https://fvtcdp.azurewebsites.net/GameHub")
                 .build();
@@ -198,78 +197,60 @@ public class MainActivity extends AppCompatActivity {
         Log.d(TAG, "initSignalRGroup: Starting the hub connection...");
 
         hubConnection.start().blockingAwait();
-        hubConnection.invoke(Void.class, "GetConnectionId");
+        hubConnection.invoke("JoinGame", groupName, from);
+        hubConnection.invoke("SendMessageToGroup", from, from + " connected.", groupName);
+        hubConnection.invoke("SendMessageToGroup", from, from + " joined Game " + groupName, groupName);
         hubConnectionId = hubConnection.getConnectionId();
 
         Log.d(TAG, "initSignalR: Started the hub connection..." + hubConnection.getConnectionId());
 
-        // Great a callback method to receive messages.
-        hubConnection.on("ReceiveMessage", (user, message) -> {
+        // Update handler to ge the message from the server
+        hubConnection.on("ReceiveTurnMessage", (user, message, receivedGameName) -> {
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    //X:1:2
-                    Log.d(TAG, "run: length : " + message.length() + " : " + message);
-                    if(message.length() == 23) {
+                    if (receivedGameName.equals(groupName)) {
+                        Log.d(TAG, "ReceiveTurnMessage: " + user + ":" + message + ":" + receivedGameName);
 
-                        turn = message.substring(0, 1);
-                        int row = Integer.parseInt(message.substring(2, 3));
-                        int col = Integer.parseInt(message.substring(4, 5));
-                        Log.d(TAG, "GameState: " +  message.substring(6));
 
-                        game.setGameState(message.substring(6));
+                        if (message.length() >= 5) {
+                            String turn = message.substring(0, 1);
+                            int row = Integer.parseInt(message.substring(2, 3));
+                            int col = Integer.parseInt(message.substring(4, 5));
 
-                        String info = turn + ":" + row + ":" + col;
-                        cellvalues[row][col] = turn;
-                        board.cellvalues = cellvalues;
 
-                        turn = turn.equals("X") ? "O" : "X";
-                        Log.d(TAG, "run: Turn changed to " + turn);
-                        Log.d(TAG, "run: New Message : " + user + " : " + info);
-                        setContentView(new DrawView(getMainActivity()));
-                    }
-                    else
-                    {
-                        Log.d(TAG, "Other Message : " + user + " : " + message + " : " + message.length());
+                            if (message.length() > 5) {
+                                game.setGameState(message.substring(6));
+                            }
+
+                            cellvalues[row][col] = turn;
+                            board.cellvalues = cellvalues;
+
+
+                            MainActivity.this.turn = turn.equals("X") ? "O" : "X";
+
+
+                            setContentView(new DrawView(getMainActivity()));
+                        }
                     }
                 }
             });
-        }, String.class, String.class);
+        }, String.class, String.class, String.class);
 
-        hubConnection.on("ReceiveGameMessage", (user, message, board1) -> {
+        // Update handler to recevice messages from the server
+        hubConnection.on("ReceiveMessageToGroup", (user, message, receivedGameName) -> {
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    //X:1:2
-                    Log.d(TAG, "run: length : " + message.length() + " : " + message);
-                    if(message.length() == 23) {
-
-                        turn = message.substring(0, 1);
-                        int row = Integer.parseInt(message.substring(2, 3));
-                        int col = Integer.parseInt(message.substring(4, 5));
-                        Log.d(TAG, "GameState: " +  message.substring(6));
-
-                        game.setGameState(message.substring(6));
-
-                        String info = turn + ":" + row + ":" + col;
-                        cellvalues[row][col] = turn;
-                        board.cellvalues = cellvalues;
-
-                        turn = turn.equals("X") ? "O" : "X";
-                        Log.d(TAG, "run: Turn changed to " + turn);
-                        Log.d(TAG, "run: New Message : " + user + " : " + info);
-                        setContentView(new DrawView(getMainActivity()));
-                    }
-                    else
-                    {
-                        Log.d(TAG, "Other Message : " + user + " : " + message + " : " + message.length());
+                    if (receivedGameName.equals(groupName)) {
+                        Log.d(TAG, "ReceiveMessageToGroup: " + user + ":" + message + ":" + receivedGameName);
+                        Toast.makeText(MainActivity.this, message, Toast.LENGTH_SHORT).show();
                     }
                 }
             });
         }, String.class, String.class, String.class);
 
 
-        // Send a message
         Log.d(TAG, "initSignalRGroup: Joining " + groupName);
         hubConnection.send("JoinGame", groupName, from);
         Log.d(TAG, "initSignalRGroup: " + from + " joined " + groupName);
@@ -350,7 +331,7 @@ public class MainActivity extends AppCompatActivity {
                 String result= board.hitTest(pt, playerPiece);
 
                 if(!Objects.equals(result, "-1")) {
-                    hubConnection.send("SendTurnMessage", username, result + ":" + game.getGameState(), game.getConnectionId());
+                    hubConnection.invoke("SendTurnMessage", username, result + ":" + game.getGameState(), game.getConnectionId());
                     //Log.d(TAG, "onTouch: " + Arrays.deepToString(cellvalues));
                     if(game.getPlayer2().equals("Computer"))
                         playerPiece = playerPiece.equals("X") ? "O" : "X"; // Change the turn
@@ -376,9 +357,7 @@ public class MainActivity extends AppCompatActivity {
                                 pt.y = computerSelect.centerY();
                                 if (board.hitTest(pt, playerPiece) != "-1") {
                                     Log.d(TAG, "onTouch: GameState: " + game.getGameState() );
-                                    hubConnection.send("SendTurnMessage", "Computer", playerPiece
-                                                    + ":" + row + ":" + col + ":" + game.getGameState(),
-                                            game.getConnectionId());
+                                    hubConnection.invoke("SendTurnMessage", "Computer", playerPiece + ":" + row + ":" + col + ":" + game.getGameState(), game.getConnectionId());
                                     //turn = turn == "X" ? "O" : "X";
                                     playerPiece = playerPiece.equals("X") ? "O" : "X"; // Change the turn
                                     //Log.d(TAG, "onTouch: " + Arrays.deepToString(cellvalues));
@@ -428,9 +407,11 @@ public class MainActivity extends AppCompatActivity {
                 message = "Player " + result + " wins!";
                 tvVictory.setText(message);
             }
+
             game.setWinner(result);
             game.setCompleted(true);
             saveToAPI(game, false);
+            hubConnection.invoke("SendMessageToGroup", username, message, game.getConnectionId());
 
             //Log.d(TAG, "displayVictory: Computer" + ":" +  message + ":" + game.getConnectionId());
             //hubConnection.send("SendMessageToGroup", "Computer", message, game.getConnectionId());

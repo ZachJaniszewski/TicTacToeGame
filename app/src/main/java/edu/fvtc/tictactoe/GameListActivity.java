@@ -18,6 +18,7 @@ import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.ScrollView;
 import android.widget.Switch;
+import com.microsoft.signalr.HubConnectionState;
 
 import com.microsoft.signalr.HubConnection;
 import com.microsoft.signalr.HubConnectionBuilder;
@@ -36,6 +37,9 @@ public class GameListActivity extends AppCompatActivity {
     ArrayList<Game> games;
     private String hubConnectionId;
     String username;
+
+    //Add a a hub connection variable so I can connect to the azure gamehub
+    private HubConnection hubConnection;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -61,8 +65,7 @@ public class GameListActivity extends AppCompatActivity {
 
 
     private void initSignalR(String from, String msg) {
-
-        HubConnection hubConnection = HubConnectionBuilder
+        hubConnection = HubConnectionBuilder
                 .create("https://fvtcdp.azurewebsites.net/GameHub")
                 .build();
 
@@ -84,10 +87,21 @@ public class GameListActivity extends AppCompatActivity {
                     gameAdapter.notifyDataSetChanged();
                     RecyclerView rv = findViewById(R.id.rvGames);
                     rv.scrollToPosition(games.size() -1);
-
                 }
             });
         }, String.class, String.class);
+
+        // Add this handler for group messages
+        hubConnection.on("ReceiveMessageToGroup", (user, message, gameName) -> {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    Log.d(TAG, "ReceiveMessageToGroup: " + user + ":" + message + ":" + gameName);
+                    // Just refresh the adapter
+                    gameAdapter.notifyDataSetChanged();
+                }
+            });
+        }, String.class, String.class, String.class);
 
         // Send a message
         hubConnection.send("SendMessage", from, msg);
@@ -134,6 +148,17 @@ public class GameListActivity extends AppCompatActivity {
                             public void onSuccess(ArrayList<Game> result) {
                                 Log.d(TAG, "onSuccess: Post: " + result);
                                 games.add(result.get(0));
+
+                                // Use hub connections so I can connect to the game hub and make changes
+                                if (hubConnection != null) {
+                                    hubConnection.invoke("JoinGame", game.getConnectionId(), username);
+                                    hubConnection.invoke("SendMessageToGroup", username,
+                                            username + " connected.", game.getConnectionId());
+                                    hubConnection.invoke("SendMessageToGroup", username,
+                                            username + " joined Game " + game.getConnectionId(),
+                                            game.getConnectionId());
+                                }
+
                                 initSignalR("bfoote", "New Game Created...");
                             }
                         });
